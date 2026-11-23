@@ -75,7 +75,32 @@ export class SalesforceCampaignsAction extends Hub.OAuthAction {
     urlParams: { [key: string]: string },
     redirectUri: string,
   ) {
-    return this.sfdcOauthHelper.oauthFetchInfo(urlParams, redirectUri)
+    // Tokens are encrypted before they are sent to Looker when
+    // ENCRYPT_PAYLOAD_SALESFORCE_CAMPAIGNS is enabled.
+    return this.sfdcOauthHelper.oauthFetchInfo(
+      urlParams,
+      redirectUri,
+      async (tokens: Tokens) => this.oauthMaybeEncryptTokens(tokens, undefined),
+    )
+  }
+
+  /**
+   * Reads tokens from state_json. Accepts EncryptedPayload, plaintext tokens, and the
+   * legacy {code, redirect} state (exchanged with Salesforce). Throws if no usable state.
+   */
+  async tokensFromState(request: Hub.ActionRequest): Promise<Tokens> {
+    const stateJson = await this.oauthExtractTokensFromStateJson(request.params.state_json!, request.webhookId)
+    if (!stateJson) {
+      throw new Error("Request state is missing code and redirect")
+    }
+    if (stateJson.access_token && stateJson.refresh_token) {
+      return stateJson
+    }
+    return this.sfdcOauthHelper.getAccessTokensFromAuthCode(stateJson)
+  }
+
+  async stateDataForTokens(tokens: Tokens, request: Hub.ActionRequest): Promise<string> {
+    return JSON.stringify(await this.oauthMaybeEncryptTokens(tokens, request.webhookId))
   }
 
   async oauthCheck(_request: Hub.ActionRequest) {
@@ -160,12 +185,7 @@ export class SalesforceCampaignsAction extends Hub.OAuthAction {
     let tokens: Tokens
 
     try {
-      const stateJson = JSON.parse(request.params.state_json)
-      if (stateJson.access_token && stateJson.refresh_token) {
-        tokens = stateJson
-      } else {
-        tokens = await this.sfdcOauthHelper.getAccessTokensFromAuthCode(stateJson)
-      }
+      tokens = await this.tokensFromState(request)
 
       // passing back connection object to handle access token refresh and update state
       const { message, sfdcConn } = await this.sfdcCampaignsSendData.sendData(request, memberIds, tokens)
@@ -179,7 +199,7 @@ export class SalesforceCampaignsAction extends Hub.OAuthAction {
       response.message = message
       tokens = { access_token: sfdcConn.accessToken, refresh_token: sfdcConn.refreshToken }
       response.state = new Hub.ActionState()
-      response.state.data = JSON.stringify(tokens)
+      response.state.data = await this.stateDataForTokens(tokens, request)
     } catch (e: any) {
       response = { success: false, message: e.message }
     }
@@ -197,22 +217,16 @@ export class SalesforceCampaignsAction extends Hub.OAuthAction {
     //   return form;
     // }
 
-    // state_json can be any of the four:
+    // state_json can be any of the five:
     //    1. first time user, an empty state: {},
     //    2. resetting state: 'reset'
-    //    3. has auth code and redirect: {code: x, redirect, y}
+    //    3. legacy auth code and redirect: {code: x, redirect, y}
     //    4. has access tokens:  {access_token: a, refresh_token: b}
-    // scenarios 1 and 2 will show loginForm, 3 and 4 will show formBuilder
+    //    5. encrypted tokens: {cid, payload}
+    // scenarios 1 and 2 will show loginForm, 3-5 will show formBuilder
     if (request.params.state_json) {
       try {
-        const stateJson = JSON.parse(request.params.state_json)
-        if (stateJson.access_token && stateJson.refresh_token) {
-          tokens = stateJson
-        } else {
-          tokens = await this.sfdcOauthHelper.getAccessTokensFromAuthCode(stateJson)
-          form.state = new Hub.ActionState()
-          form.state.data = JSON.stringify(tokens)
-        }
+        tokens = await this.tokensFromState(request)
 
         // passing back connection object to handle access token refresh and update state
         const { fields, sfdcConn } = await this.sfdcCampaignsFormBuilder.formBuilder(request, tokens)
@@ -220,7 +234,7 @@ export class SalesforceCampaignsAction extends Hub.OAuthAction {
         form.fields = fields
         tokens = { access_token: sfdcConn.accessToken, refresh_token: sfdcConn.refreshToken }
         form.state = new Hub.ActionState()
-        form.state.data = JSON.stringify(tokens)
+        form.state.data = await this.stateDataForTokens(tokens, request)
 
         return form
       } catch (e: any) {

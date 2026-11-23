@@ -227,22 +227,87 @@ describe(`${action.constructor.name} class`, () => {
       expect(actualAuthUrl).to.equal(expectedAuthUrl.toString())
     })
 
-    it("correctly handles redirect from authorization server", async () => {
+    it("exchanges the code with Salesforce and posts tokens (not the code) to Looker", async () => {
       const gaxiosStub = sinonSandbox.stub(gaxios, "request")
       gaxiosStub.resolves("<action doesn't do anything with this post response>")
+      const tokens = { access_token: "sfdcAccessToken", refresh_token: "sfdcRefreshToken" }
+      const exchangeStub = sinonSandbox.stub(action.sfdcOauthHelper, "getAccessTokensFromAuthCode").resolves(tokens)
 
       const redirectUri = `https://action-hub.looker.test/actions/${action.name}/oauth_redirect`
       const oauthCode = "stringLikeAnOAuthCodeThatWouldBeSentBySalesforce"
-      const expectedPostArgs = {
-        method: "POST",
-        url: testStateUrl,
-        data: { code: oauthCode, redirect: redirectUri },
-      }
 
       await action.oauthFetchInfo({ code: oauthCode, state: encryptedPayload }, redirectUri)
 
+      expect(exchangeStub).to.be.calledOnce
+      expect(exchangeStub.getCall(0).args[0]).to.deep.equal({ code: oauthCode, redirect: redirectUri })
       expect(gaxiosStub).to.be.calledOnce
-      expect(gaxiosStub.getCall(0).args[0]).to.deep.equal(expectedPostArgs)
+      expect(gaxiosStub.getCall(0).args[0]).to.deep.equal({ method: "POST", url: testStateUrl, data: tokens })
+    })
+
+    it("does not post anything to the state url if the code exchange fails", async () => {
+      const gaxiosStub = sinonSandbox.stub(gaxios, "request")
+      sinonSandbox.stub(action.sfdcOauthHelper, "getAccessTokensFromAuthCode").rejects(new Error("invalid_grant"))
+
+      const redirectUri = `https://action-hub.looker.test/actions/${action.name}/oauth_redirect`
+      let caught: any
+      try {
+        await action.oauthFetchInfo({ code: "forged", state: encryptedPayload }, redirectUri)
+      } catch (e) {
+        caught = e
+      }
+
+      expect(caught).to.be.instanceOf(Error)
+      expect(gaxiosStub.called).to.be.false
+    })
+
+    it("posts encrypted tokens when ENCRYPT_PAYLOAD_SALESFORCE_CAMPAIGNS is enabled", async () => {
+      const gaxiosStub = sinonSandbox.stub(gaxios, "request")
+      gaxiosStub.resolves("<unused>")
+      const tokens = { access_token: "sfdcAccessToken", refresh_token: "sfdcRefreshToken" }
+      sinonSandbox.stub(action.sfdcOauthHelper, "getAccessTokensFromAuthCode").resolves(tokens)
+      process.env.ENCRYPT_PAYLOAD_SALESFORCE_CAMPAIGNS = "true"
+      process.env.CIPHER_MASTER = "00".repeat(32)
+      try {
+        await action.oauthFetchInfo({ code: "code", state: encryptedPayload }, REDIRECT_URL)
+      } finally {
+        delete process.env.ENCRYPT_PAYLOAD_SALESFORCE_CAMPAIGNS
+        delete process.env.CIPHER_MASTER
+      }
+
+      const posted = gaxiosStub.getCall(0).args[0].data
+      expect(posted).to.have.property("cid")
+      expect(posted).to.not.have.property("access_token")
+      expect(JSON.parse(b64.decode(posted.payload))).to.deep.equal(tokens)
+    })
+  })
+
+  describe("form state", () => {
+    it("reads encrypted state and writes encrypted state when encryption is enabled", async () => {
+      const tokens = { access_token: "a", refresh_token: "r" }
+      sinonSandbox.stub(action.sfdcCampaignsFormBuilder, "formBuilder").resolves({
+        fields: [],
+        sfdcConn: { accessToken: "a2", refreshToken: "r2" } as any,
+      })
+      const request = new Hub.ActionRequest()
+      request.params = {
+        salesforce_domain: testSalesforceDomain,
+        state_url: testStateUrl,
+        state_json: JSON.stringify({ cid: "test-cid", payload: b64.encode(JSON.stringify(tokens)) }),
+      }
+      process.env.ENCRYPT_PAYLOAD_SALESFORCE_CAMPAIGNS = "true"
+      process.env.CIPHER_MASTER = "00".repeat(32)
+      let form: Hub.ActionForm
+      try {
+        form = await action.form(request)
+      } finally {
+        delete process.env.ENCRYPT_PAYLOAD_SALESFORCE_CAMPAIGNS
+        delete process.env.CIPHER_MASTER
+      }
+
+      const written = JSON.parse(form.state!.data!)
+      expect(written).to.have.property("cid")
+      expect(written).to.not.have.property("access_token")
+      expect(JSON.parse(b64.decode(written.payload))).to.deep.equal({ access_token: "a2", refresh_token: "r2" })
     })
   })
 })
