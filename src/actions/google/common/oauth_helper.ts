@@ -16,6 +16,11 @@ export interface UseGoogleOAuthHelper {
 
 export class GoogleOAuthHelper {
 
+    // A token response from an explicit consent grant with access_type=offline includes a refresh token.
+    static validTokens(tokens: googleAuth.Credentials | undefined | null): boolean {
+      return Boolean(tokens && tokens.refresh_token)
+    }
+
     /******** Contsructor & public helpers ********/
 
     constructor(readonly actionInstance: UseGoogleOAuthHelper & Hub.OAuthAction, readonly log: Logger) {}
@@ -82,7 +87,9 @@ export class GoogleOAuthHelper {
       const url = oauthClient.generateAuthUrl({
         access_type: "offline",
         scope: this.actionInstance.oauthScopes,
-        prompt: "select_account",
+        // Always show the consent screen. Together with the refresh_token check in
+        // oauthFetchInfo, this stops a silent (prompt=none) grant from completing the flow.
+        prompt: "consent",
         state: encryptedPayload,
       })
 
@@ -113,6 +120,14 @@ export class GoogleOAuthHelper {
       // So far the only prop it contains is the Looker URL that lets us set the user's state in Looker.
       const payload = JSON.parse(plaintext)
       const webhookId = payload.webhookId ? payload.webhookId : "no-id"
+
+      // An explicit consent grant with access_type=offline always returns a refresh token.
+      // A response without one means consent was skipped (e.g. a silent prompt=none grant),
+      // so refuse to send anything to the state url.
+      if (!GoogleOAuthHelper.validTokens(tokens)) {
+        this.log("error", `[${webhookId}] OAuth response did not include a refresh token; not saving state`)
+        throw new Error("OAuth response is missing a refresh token")
+      }
 
       // If the payload does ever contain something besides the stateUrl, we would likely need to add that here
       const userState = { tokens, redirect: redirectUri }
