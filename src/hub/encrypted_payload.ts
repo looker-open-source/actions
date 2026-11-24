@@ -18,7 +18,7 @@ export class EncryptedPayload {
     webhookId: string | undefined,
   ): Promise<EncryptedPayload> {
     const jsonPayload = JSON.stringify(tokenPayload.asJson())
-    const encrypted = await this.crypto.encrypt(jsonPayload).catch((err: string) => {
+    const encrypted = await this.crypto.encryptTokenPayload(jsonPayload).catch((err: string) => {
       winston.error("Encryption not correctly configured", { webhookId })
       throw err
     })
@@ -30,7 +30,7 @@ export class EncryptedPayload {
   constructor(public cid: string, public payload: string) {}
 
   async decrypt(webhookId: string | undefined): Promise<TokenPayload> {
-    const jsonPayload = await EncryptedPayload.crypto.decrypt(this.payload).catch((err: string) => {
+    const jsonPayload = await EncryptedPayload.crypto.decryptTokenPayload(this.payload).catch((err: string) => {
       winston.error("Failed to decrypt state_json", { webhookId })
       throw err
     })
