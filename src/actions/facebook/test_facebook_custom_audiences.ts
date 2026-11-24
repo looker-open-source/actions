@@ -4,7 +4,7 @@ import * as gaxios from "gaxios"
 import * as sinon from "sinon"
 import * as Hub from "../../hub"
 import { FacebookCustomAudiencesAction } from "./facebook_custom_audiences"
-import { API_VERSION } from "./lib/api"
+import FacebookCustomAudiencesApi, { API_BASE_URL, API_VERSION } from "./lib/api"
 
 const testOAuthClientId = "test_oauth_client_id"
 const testOAuthClientSecret = "test_oauth_client_secret"
@@ -181,6 +181,133 @@ describe(`${action.constructor.name} class`, () => {
       })
     })
 
+  })
+
+  describe("form pagination", () => {
+    let gaxiosStub: sinon.SinonStub
+
+    beforeEach(() => {
+      gaxiosStub = adsSinonSandbox.stub(gaxios, "request")
+    })
+
+    it("paginates ad accounts and custom audiences when Graph API returns a newer version in paging.next", async () => {
+      const validToken = "valid_long_lived_token"
+      const request = makeBaseRequest({ listAction: "update_audience" })
+      request.formParams.choose_ad_account = "999888777"
+      request.params.state_json = JSON.stringify({
+        tokens: { longLivedToken: validToken },
+        redirect: "https://action-hub.looker.test/actions/facebook_custom_audiences/oauth_redirect",
+      })
+
+      // 0: oauthCheck (/me)
+      gaxiosStub.onCall(0).resolves({ data: { id: "12345" } })
+      // 1: getAdAccounts page 1 -> paging.next has v25.0 and leading access_token
+      gaxiosStub.onCall(1).resolves({
+        data: {
+          data: [{ name: "Zeta Account", account_id: "999888777", id: "act_999888777" }],
+          paging: {
+            next: "https://graph.facebook.com/v25.0/12345/adaccounts" +
+              "?access_token=stale_url_token&fields=name,account_id&limit=25&after=cursor_acc_1",
+          },
+        },
+      })
+      // 2: getAdAccounts page 2 -> final page
+      gaxiosStub.onCall(2).resolves({
+        data: {
+          data: [{ name: "Alpha Account", account_id: "111222333", id: "act_111222333" }],
+        },
+      })
+      // 3: getCustomAudiences page 1 -> paging.next has v25.0 and trailing access_token (no trailing &)
+      gaxiosStub.onCall(3).resolves({
+        data: {
+          data: [{ name: "VIP Customers", id: "aud_2" }],
+          paging: {
+            next: "https://graph.facebook.com/v25.0/act_999888777/customaudiences" +
+              "?fields=name&limit=25&after=cursor_aud_1&access_token=trailing_url_token",
+          },
+        },
+      })
+      // 4: getCustomAudiences page 2 -> final page
+      gaxiosStub.onCall(4).resolves({
+        data: {
+          data: [{ name: "Active Shoppers", id: "aud_1" }],
+        },
+      })
+
+      const form = await action.validateAndFetchForm(request)
+
+      expect(gaxiosStub.callCount).to.equal(5)
+      expect(gaxiosStub.getCall(2).args[0]).to.deep.equal({
+        method: "GET",
+        url: `12345/adaccounts?fields=name%2Caccount_id&limit=25&after=cursor_acc_1&access_token=${validToken}`,
+        data: undefined,
+        baseURL: API_BASE_URL,
+      })
+      expect(gaxiosStub.getCall(4).args[0]).to.deep.equal({
+        method: "GET",
+        url: `act_999888777/customaudiences?fields=name&limit=25&after=cursor_aud_1&access_token=${validToken}`,
+        data: undefined,
+        baseURL: API_BASE_URL,
+      })
+
+      expect(form.state).to.be.undefined
+      const adAccountField = form.fields.find((f) => f.name === "choose_ad_account")
+      if (!adAccountField || adAccountField.type !== "select") {
+        throw new Error("Expected choose_ad_account select field")
+      }
+      expect(adAccountField.options).to.deep.equal([
+        { name: "111222333", label: "Alpha Account" },
+        { name: "999888777", label: "Zeta Account" },
+      ])
+      const audienceField = form.fields.find((f) => f.name === "choose_custom_audience")
+      if (!audienceField || audienceField.type !== "select") {
+        throw new Error("Expected choose_custom_audience select field")
+      }
+      expect(audienceField.options).to.deep.equal([
+        { name: "aud_1", label: "Active Shoppers" },
+        { name: "aud_2", label: "VIP Customers" },
+      ])
+    })
+
+    it("rejects pagination URLs pointing to an unexpected origin without leaking accessToken", async () => {
+      const api = new FacebookCustomAudiencesApi("secret_access_token")
+      gaxiosStub.onCall(0).resolves({
+        data: {
+          data: [{ name: "Audience 1", id: "aud_1" }],
+          paging: {
+            next: "https://evil.example.com/v25.0/act_123/customaudiences?after=cursor_1",
+          },
+        },
+      })
+
+      let caughtError: Error | undefined
+      try {
+        await api.getCustomAudiences("123")
+      } catch (err: any) {
+        caughtError = err
+      }
+      expect(caughtError).to.be.instanceOf(Error)
+      expect(caughtError!.message).to.equal(
+        "Unexpected origin in pagination URL: https://evil.example.com",
+      )
+      expect(gaxiosStub).to.be.calledOnce
+    })
+
+    it("throws a descriptive error when a paginated Graph API call fails", async () => {
+      const api = new FacebookCustomAudiencesApi("secret_access_token")
+      gaxiosStub.onCall(0).rejects(new Error("400 Bad Request"))
+
+      let caughtError: Error | undefined
+      try {
+        await api.getCustomAudiences("123")
+      } catch (err: any) {
+        caughtError = err
+      }
+      expect(caughtError).to.be.instanceOf(Error)
+      expect(caughtError!.message).to.equal(
+        "Failed to fetch paged results for act_123/customaudiences?fields=name",
+      )
+    })
   })
 })
 
