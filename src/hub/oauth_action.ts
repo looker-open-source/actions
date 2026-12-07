@@ -89,7 +89,9 @@ export abstract class OAuthAction extends Action {
       return tokenPayload
     }
 
-    const encrypted = await OAuthAction.actionCrypto.encrypt(JSON.stringify(tokenPayload)).catch((err: string) => {
+    const encrypted = await OAuthAction.actionCrypto
+      .encryptTokenPayload(JSON.stringify(tokenPayload))
+      .catch((err: string) => {
       winston.error("Encryption not correctly configured", { webhookId: requestWebhookId, action: this.name })
       throw err
     })
@@ -105,7 +107,9 @@ export abstract class OAuthAction extends Action {
     requestWebhookId: string | undefined,
   ): Promise<Record<string, any>> {
     // This method decrypts the payload and validates the JSON shape.
-    const jsonPayload = await OAuthAction.actionCrypto.decrypt(encryptedPayload.payload).catch((err: string) => {
+    const jsonPayload = await OAuthAction.actionCrypto
+      .decryptTokenPayload(encryptedPayload.payload)
+      .catch((err: string) => {
       winston.error("Failed to decrypt state_json", { webhookId: requestWebhookId, action: this.name })
       throw err
     })
