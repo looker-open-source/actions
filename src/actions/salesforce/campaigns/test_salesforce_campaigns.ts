@@ -227,6 +227,16 @@ describe(`${action.constructor.name} class`, () => {
       expect(actualAuthUrl).to.equal(expectedAuthUrl.toString())
     })
 
+    it("reads the domain from a CSRF-nonce-prefixed state", async () => {
+      const prefixed = `0123abcd.${encryptedPayload}`
+      const actualAuthUrl = new URL(await action.oauthUrl(REDIRECT_URL, prefixed))
+
+      expect(actualAuthUrl.origin + actualAuthUrl.pathname)
+        .to.equal(`${testSalesforceDomain}/services/oauth2/authorize`)
+      // the full prefixed state is round-tripped so the hub can check the nonce on redirect
+      expect(actualAuthUrl.searchParams.get("state")).to.equal(prefixed)
+    })
+
     it("correctly handles redirect from authorization server", async () => {
       const gaxiosStub = sinonSandbox.stub(gaxios, "request")
       gaxiosStub.resolves("<action doesn't do anything with this post response>")

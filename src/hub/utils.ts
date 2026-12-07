@@ -18,3 +18,14 @@ export function formatToFileExtension(format: string) {
     return format
   }
 }
+
+/**
+ * With CSRF protection enabled, the hub prefixes the OAuth state passed to
+ * oauthUrl with "<nonce>.". Encrypted states never contain ".", so everything
+ * after the first "." is the original state. States without a prefix are
+ * returned unchanged.
+ */
+export function stripCsrfNonce(state: string): string {
+  const i = state.indexOf(".")
+  return i === -1 ? state : state.substring(i + 1)
+}
