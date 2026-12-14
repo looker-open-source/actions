@@ -6,7 +6,9 @@ export declare abstract class OAuthAction extends Action {
     protected static readonly actionCrypto: ActionCrypto;
     /**
      * Indicates whether this OAuth action utilizes double-submit cookie/nonce
-     * validation for enhanced CSRF protection.
+     * validation for enhanced CSRF protection. Enabled by default for every OAuth
+     * action; when enabled, the state passed to oauthUrl is "<nonce>.<state>"
+     * (use stripCsrfNonce before decrypting it).
      */
     usesCsrfProtection: boolean;
     abstract oauthCheck(request: ActionRequest): Promise<boolean>;

@@ -10,6 +10,7 @@ export interface UseGoogleOAuthHelper {
 export declare class GoogleOAuthHelper {
     readonly actionInstance: UseGoogleOAuthHelper & Hub.OAuthAction;
     readonly log: Logger;
+    static validTokens(tokens: googleAuth.Credentials | undefined | null): boolean;
     /******** Contsructor & public helpers ********/
     constructor(actionInstance: UseGoogleOAuthHelper & Hub.OAuthAction, log: Logger);
     makeOAuthClient(redirectUri: string | undefined): googleAuth.OAuth2Client;
