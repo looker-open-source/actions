@@ -242,6 +242,62 @@ describe("the action hub", () => {
         })
     })
 
+    describe("CSRF protection is on by default", () => {
+      // tslint:disable-next-line:max-classes-per-file
+      const defaultAction = new class extends OAuthAction {
+        name = "mock_default_oauth_action"
+        label = "Mock Default OAuth Action"
+        description = "OAuth action that does not set usesCsrfProtection"
+        supportedActionTypes = []
+        params = []
+        async oauthCheck(_request: Hub.ActionRequest) { return true }
+        async oauthUrl(_redirectUri: string, encryptedState: string) {
+          return `https://example.com/oauth?state=${encodeURIComponent(encryptedState)}`
+        }
+        async oauthFetchInfo(_urlParams: { [key: string]: string }, _redirectUri: string) {
+          return
+        }
+        async execute(_request: Hub.ActionRequest) {
+          return new Hub.ActionResponse()
+        }
+      }()
+
+      before(() => {
+        Hub.addAction(defaultAction)
+      })
+
+      it("sets the CSRF cookie for an OAuth action that does not opt in explicitly", (done) => {
+        chai.expect(defaultAction.usesCsrfProtection).to.equal(true)
+        chai.request(new Server().app)
+          .get("/actions/mock_default_oauth_action/oauth?state=my_state")
+          .redirects(0)
+          .end((_err, res) => {
+            chai.expect(res).to.have.status(302)
+            chai.expect(res.header["set-cookie"][0]).to.include("action_hub_state=")
+            chai.expect(res.header.location).to.match(/state=[0-9a-f]+\.my_state/)
+            done()
+          })
+      })
+
+      it("rejects oauth_redirect without the CSRF cookie", (done) => {
+        chai.request(new Server().app)
+          .get("/actions/mock_default_oauth_action/oauth_redirect?state=nonce.my_state")
+          .end((_err, res) => {
+            chai.expect(res).to.have.status(403)
+            done()
+          })
+      })
+    })
+
+    describe("stripCsrfNonce", () => {
+      it("removes the nonce prefix", () => {
+        chai.expect(Hub.stripCsrfNonce("abc123.1044024xyz")).to.equal("1044024xyz")
+      })
+      it("returns states without a prefix unchanged", () => {
+        chai.expect(Hub.stripCsrfNonce("1044024xyz")).to.equal("1044024xyz")
+      })
+    })
+
     describe("Secure cookie flags", () => {
       let originalNodeEnv: string | undefined
 
