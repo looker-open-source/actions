@@ -65,7 +65,7 @@ export class SalesforceOauthHelper {
 
     const actionCrypto = new Hub.ActionCrypto()
     const plaintext = await actionCrypto
-      .decrypt(encryptedPayload)
+      .decrypt(Hub.stripCsrfNonce(encryptedPayload))
       .catch((err: string) => {
         winston.error("Encryption not correctly configured" + err)
         throw err
