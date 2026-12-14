@@ -102,9 +102,10 @@ export class GoogleAnalyticsDataImportAction
       log("info", `${currentStep} completed.`)
       log("debug", "New upload id=", gaWorker.newUploadId)
 
-      // Since the upload was successful, update the lastUsedFormParams in user state
+      // Since the upload was successful, update the lastUsedFormParams in user state.
+      // Encrypt the tokens when ENCRYPT_PAYLOAD_GOOGLE_ANALYTICS_DATA_IMPORT is enabled.
       gaWorker.setLastUsedFormParams()
-      wrappedResp.setUserState(gaWorker.userState)
+      wrappedResp.setUserState(await this.oauthMaybeEncryptTokens(gaWorker.userState, hubReq.webhookId))
 
       if (gaWorker.isDeleteOtherFiles) {
         currentStep = "Delete other files step"
