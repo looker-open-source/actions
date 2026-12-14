@@ -199,7 +199,7 @@ describe(`${action.constructor.name} class`, () => {
           "https://accounts.google.com/o/oauth2/v2/auth" +
           "?access_type=offline" +
           "&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fadwords" +
-          "&prompt=select_account" +
+          "&prompt=consent" +
           "&state=not-actually-encrypted-payload-used-for-test" +
           "&response_type=code" +
           "&client_id=test_oauth_client_id" +
@@ -259,6 +259,27 @@ describe(`${action.constructor.name} class`, () => {
 
         expect(gaxiosStub.calledOnce).to.be.true
         expect(gaxiosStub.getCall(0).args[0]).to.deep.equal(expectedPostArgs)
+      })
+
+      it("does not send state to Looker when the token response has no refresh token", async () => {
+        const stateUrl = "https://a-looker-instance.looker.test/action_hub_state/asdfasdfasdfasdf"
+        const encryptedPayload = b64.encode(JSON.stringify({stateUrl})) // based on how we stubbed ActionCrypto.encrypt
+        const redirectUri = `https://action-hub.looker.test/actions/${action.name}/oauth_redirect`
+
+        // A silent (prompt=none) grant returns an access token but no refresh token.
+        const getTokenStub = sinon.fake.resolves({tokens: {access_token: "silentlyIssuedAccessToken"}})
+        oauthClientStub.returns({getToken: getTokenStub})
+        gaxiosStub.resolves("<unused>")
+
+        let caught: any
+        try {
+          await action.oauthFetchInfo({code: "code", state: encryptedPayload}, redirectUri)
+        } catch (e) {
+          caught = e
+        }
+        expect(caught).to.be.instanceOf(Error)
+        expect(caught.message).to.equal("OAuth response is missing a refresh token")
+        expect(gaxiosStub.called).to.be.false
       })
 
       // TODO: test for Looker's whacky HTTP response codes
