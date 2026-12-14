@@ -12,7 +12,7 @@ export declare class SalesforceOauthHelper {
     oauthUrl(redirectUri: string, encryptedPayload: string): Promise<string>;
     oauthFetchInfo(urlParams: {
         [key: string]: string;
-    }, redirectUri: string): Promise<void>;
+    }, redirectUri: string, prepareTokensForState?: (t: Tokens) => Promise<any>): Promise<void>;
     getAccessTokensFromAuthCode(stateJson: any): Promise<{
         access_token: string;
         refresh_token: string;
