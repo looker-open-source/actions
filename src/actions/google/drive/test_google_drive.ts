@@ -476,6 +476,59 @@ describe(`${action.constructor.name} unit tests`, () => {
         .and.notify(() => { delete process.env.ENCRYPT_PAYLOAD })
         .and.notify(done)
     })
+
+    it("rejects lookalike domain emails and returns oauth form when domain_allowlist is set", async () => {
+      const stubEmail = sinon.stub(action as any, "getUserEmail").resolves("attacker@badexample.com")
+      const stubClient = sinon.stub(action as any, "driveClientFromRequest")
+      try {
+        const request = new Hub.ActionRequest()
+        request.params = {
+          domain_allowlist: "example.com",
+          state_url: "https://looker.state.url.com/action_hub_state/asdfasdfasdfasdf",
+          state_json: JSON.stringify({tokens: "access", redirect: "url"}),
+        }
+        request.webhookId = "testId"
+
+        const form = await action.validateAndFetchForm(request)
+        chai.expect(form.fields).to.have.lengthOf(1)
+        chai.expect(form.fields[0].name).to.equal("login")
+        chai.expect(form.fields[0].type).to.equal("oauth_link_google")
+        chai.expect(stubClient).to.not.have.been.called
+      } finally {
+        stubEmail.restore()
+        stubClient.restore()
+      }
+    })
+
+    it("allows exact and subdomain emails when domain_allowlist is set", async () => {
+      for (const email of ["user@example.com", "user@sub.example.com"]) {
+        const stubEmail = sinon.stub(action as any, "getUserEmail").resolves(email)
+        const stubClient = sinon.stub(action as any, "driveClientFromRequest").resolves({
+          drives: {
+            list: async () => Promise.resolve({
+              data: {
+                drives: [],
+              },
+            }),
+          },
+        })
+        try {
+          const request = new Hub.ActionRequest()
+          request.params = {
+            domain_allowlist: "example.com",
+            state_url: "https://looker.state.url.com/action_hub_state/asdfasdfasdfasdf",
+            state_json: JSON.stringify({tokens: "access", redirect: "url"}),
+          }
+
+          const form = await action.validateAndFetchForm(request)
+          chai.expect(form.fields[0].name).to.equal("drive")
+          chai.expect(stubClient).to.have.been.calledOnce
+        } finally {
+          stubEmail.restore()
+          stubClient.restore()
+        }
+      }
+    })
   })
 
   describe("oauth", () => {
