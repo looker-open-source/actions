@@ -9,8 +9,32 @@ export class DomainValidator {
   isValidEmailDomain(email: string) {
     if (this.hasValidDomains() === false) { return true }
 
+    if (/\s/.test(email)) { return false }
+
+    const parts = email.split("@")
+    if (parts.length !== 2) { return false }
+
+    const [localPart, rawDomain] = parts
+    if (localPart.length === 0 || rawDomain.length === 0) {
+      return false
+    }
+
+    const emailDomain = rawDomain.toLowerCase()
+    if (emailDomain.startsWith(".") || emailDomain.endsWith(".") || emailDomain.includes("..")) {
+      return false
+    }
+
     for (const domain of this.allowedDomains) {
-      if (email.endsWith(domain)) { return true }
+      if (emailDomain === domain) { return true }
+      if (
+        !domain.startsWith(".") &&
+        !domain.endsWith(".") &&
+        !domain.includes("..") &&
+        domain.includes(".") &&
+        emailDomain.endsWith(`.${domain}`)
+      ) {
+        return true
+      }
     }
     return false
   }
@@ -24,9 +48,14 @@ export class DomainValidator {
     const domainRegex = /\S+/i
 
     return domainCSV.split(",")
-                    .map((domain) => domain.trim())
+                    .map((domain) => domain.trim().toLowerCase())
                     .filter((domain) => {
                       return domainRegex.test(domain)
+                    })
+                    .map((domain) => {
+                      return domain.startsWith("@") && domain.length > 1
+                        ? domain.slice(1)
+                        : domain
                     })
   }
 }
