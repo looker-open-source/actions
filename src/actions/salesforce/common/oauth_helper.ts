@@ -92,6 +92,7 @@ export class SalesforceOauthHelper {
   async oauthFetchInfo(
     urlParams: { [key: string]: string },
     redirectUri: string,
+    prepareTokensForState: (t: Tokens) => Promise<any> = async (t) => t,
   ) {
     // Step 3 (final!) of the oauth flow
     // This method is called after Salesforce sends the user back to us.
@@ -107,13 +108,19 @@ export class SalesforceOauthHelper {
 
     const payload = JSON.parse(plaintext)
 
-    // set auth code and redirect url in the Looker instance state by hitting
+    // Exchange the authorization code with Salesforce before anything is sent to
+    // the Looker state url. The code is never forwarded, and a request whose code
+    // Salesforce rejects (e.g. a forged or replayed state) never reaches the stateUrl.
+    const tokens = await this.getAccessTokensFromAuthCode({ code: urlParams.code, redirect: redirectUri })
+    const stateData = await prepareTokensForState(tokens)
+
+    // set the tokens in the Looker instance state by hitting
     // the one-time use link for the specific user of this action
     try {
       await gaxios.request({
         method: "POST",
         url: payload.stateUrl,
-        data: { code: urlParams.code, redirect: redirectUri },
+        data: stateData,
       })
     } catch (e: any) {
       // We have seen weird behavior where Looker correctly updates the state, but returns a nonsense status code
