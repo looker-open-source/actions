@@ -575,7 +575,7 @@ export class GoogleDriveAction extends Hub.OAuthActionV2 {
     requestWebhookId: string | undefined,
   ): Promise<Hub.EncryptedPayload> {
     const jsonPayload = JSON.stringify(tokenPayload)
-    const encrypted = await actionCrypto.encrypt(jsonPayload).catch((err: string) => {
+    const encrypted = await actionCrypto.encryptTokenPayload(jsonPayload).catch((err: string) => {
         winston.error("Encryption not correctly configured", {webhookId: requestWebhookId})
         throw err
       })
@@ -587,7 +587,7 @@ export class GoogleDriveAction extends Hub.OAuthActionV2 {
     actionCrypto: Hub.ActionCrypto,
     requestWebhookId: string | undefined,
   ): Promise<Hub.ActionToken> {
-    const jsonPayload = await actionCrypto.decrypt(encryptedPayload.payload).catch((err: string) => {
+    const jsonPayload = await actionCrypto.decryptTokenPayload(encryptedPayload.payload).catch((err: string) => {
         winston.error("Failed to decrypt state_json", {webhookId: requestWebhookId})
         throw err
       })
