@@ -135,7 +135,7 @@ interface ExecutePayload {
   /** The associated scheduled plan, if this payload is on a schedule. */
   scheduled_plan: ExecutePayloadScheduledPlan | null
   /** Attached file data, sent when using "push" or when Looker falls back to inline delivery (such as dashboards). */
-  attachment: DataWebhookPayloadAttachment | null
+  attachment: ExecutePayloadAttachment | null
   /** Data, if the payload data is in an inline format and the integration specifies "push" in its supported_download_settings. */
   data: {[key: string]: string} | null
   /** Form parameters associated with the payload. */
