@@ -87,8 +87,8 @@ interface ActionDefinition {
   supported_formattings?: string[]
   /** A list of visualization formatting options the action supports. Valid values are: "apply", "noapply". */
   supported_visualization_formattings?: string[]
-  /** A list of download settings the action supports. Valid values are: "push", "url". Push means that the data will be sent directly with the request to the execute endpoint. Url means the action will be provided with a one-time use download url, which facilitates streaming of large result sets. Default is "push".  */
-  supported_download_settings: string[]
+  /** Download settings the action supports: "push" (inline in the execute request) or "url" (one-time download URL for eligible non-rendered query deliveries). Defaults to ["push"]. */
+  supported_download_settings?: string[]
   /** A boolean that determines whether the action uses oauth action or not. This will determine whether the action will be sent a one-time use link to set state for the specific user of this action */
   uses_oauth: boolean
 }
@@ -124,7 +124,7 @@ When the user initiates an action (either manually or by scheduling it), Looker 
 
 The payload sent to this endpoint is always JSON and is always sent using [chunked transfer encoding](https://en.wikipedia.org/wiki/Chunked_transfer_encoding) to facilitate streaming data from the analytical database.
 
-If the `supported_download_settings` is set to "url" then the payload will instead contain a one-time use download url instead of including the data in the payload. 
+When `supported_download_settings` includes `"url"`, eligible non-rendered query deliveries include a one-time `scheduled_plan.download_url` instead of inline data. Dashboards (PDF, PNG, CSV ZIP), rendered query formats, and schedules with result conditions (unless sending all results) still send inline payloads, even when only `"url"` is listed.
 
 The payload format here is the same as the Looker Webhook format which is as follows:
 
@@ -134,8 +134,8 @@ interface ExecutePayload {
   type: string
   /** The associated scheduled plan, if this payload is on a schedule. */
   scheduled_plan: ExecutePayloadScheduledPlan | null
-  /** Attached data, if the payload data is a file and the integration specifies "push" in its supported_download_settings. */
-  attachment: DataWebhookPayloadAttachment | null
+  /** Attached file data, sent when using "push" or when Looker falls back to inline delivery (such as dashboards). */
+  attachment: ExecutePayloadAttachment | null
   /** Data, if the payload data is in an inline format and the integration specifies "push" in its supported_download_settings. */
   data: {[key: string]: string} | null
   /** Form parameters associated with the payload. */
@@ -157,7 +157,7 @@ interface ExecutePayloadScheduledPlan {
   query: Query | null
   /** A boolean representing whether this schedule payload has customized the filter values compared to the underlying content item. */
   filters_differ_from_look: boolean
-  /** If this scheduled plan is from an integration that has included "url" in its supported_download_settings, this field contains a temporary URL that can be used to fetch the query results. The temporary URL will expire 3600 seconds after the time the schedule was run. The temporary URL will expire after one use. */
+  /** Temporary URL to fetch non-rendered query results when "url" is in supported_download_settings (not available for dashboards). Expires after 10800 seconds (3 hours) or one use. */
   download_url: string | null
 }
 
