@@ -52,6 +52,12 @@ export declare class SalesforceCampaignsAction extends Hub.OAuthAction {
     oauthFetchInfo(urlParams: {
         [key: string]: string;
     }, redirectUri: string): Promise<void>;
+    /**
+     * Reads tokens from state_json. Accepts EncryptedPayload, plaintext tokens, and the
+     * legacy {code, redirect} state (exchanged with Salesforce). Throws if no usable state.
+     */
+    tokensFromState(request: Hub.ActionRequest): Promise<Tokens>;
+    stateDataForTokens(tokens: Tokens, request: Hub.ActionRequest): Promise<string>;
     oauthCheck(_request: Hub.ActionRequest): Promise<boolean>;
     /******** Action Endpoints ********/
     execute(request: Hub.ActionRequest): Promise<Hub.ActionResponse>;

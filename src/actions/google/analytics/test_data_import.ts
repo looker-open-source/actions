@@ -309,6 +309,45 @@ describe(`${action.constructor.name} class`, () => {
           deleteOtherFiles: "nope",
         })
       })
+
+      it("reads an encrypted state_json and writes encrypted state when encryption is enabled", async () => {
+        const request = makeBaseExecuteRequest({deleteOtherFiles: "nope"})
+        const plainState = {
+          tokens: {access_token: "accesstoken", refresh_token: "refreshtoken"},
+          redirect: "redirecturl",
+        }
+        // ActionCrypto is stubbed to base64 in this file, so this is a valid "encrypted" payload.
+        request.params.state_json = JSON.stringify({cid: "test-cid", payload: b64.encode(JSON.stringify(plainState))})
+
+        uploadDataStub.resolves({data: {id: "fakeNewIdFromTest"}})
+        process.env.ENCRYPT_PAYLOAD_GOOGLE_ANALYTICS_DATA_IMPORT = "true"
+        process.env.CIPHER_MASTER = "00".repeat(32)
+        try {
+          const actualResponse = await action.validateAndExecute(request)
+
+          expect(actualResponse.success).to.equal(true)
+          const written = JSON.parse(actualResponse.state!.data!)
+          expect(written).to.have.property("cid")
+          expect(written).to.not.have.property("tokens")
+          const decrypted = JSON.parse(b64.decode(written.payload))
+          expect(decrypted.tokens).to.deep.equal(plainState.tokens)
+          expect(decrypted.lastUsedFormParams.deleteOtherFiles).to.equal("nope")
+        } finally {
+          delete process.env.ENCRYPT_PAYLOAD_GOOGLE_ANALYTICS_DATA_IMPORT
+          delete process.env.CIPHER_MASTER
+        }
+      })
+
+      it("keeps writing plaintext state when encryption is not enabled", async () => {
+        const request = makeBaseExecuteRequest({deleteOtherFiles: "nope"})
+        uploadDataStub.resolves({data: {id: "fakeNewIdFromTest"}})
+
+        const actualResponse = await action.validateAndExecute(request)
+
+        const written = JSON.parse(actualResponse.state!.data!)
+        expect(written).to.have.property("tokens")
+        expect(written).to.not.have.property("cid")
+      })
     })
 
     describe("delete other files step", () => {
@@ -680,7 +719,7 @@ describe(`${action.constructor.name} class`, () => {
           "https://accounts.google.com/o/oauth2/v2/auth" +
           "?access_type=offline" +
           "&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fanalytics.edit" +
-          "&prompt=select_account" +
+          "&prompt=consent" +
           "&state=not-actually-encrypted-payload-used-for-test" +
           "&response_type=code" +
           "&client_id=test_oauth_client_id" +

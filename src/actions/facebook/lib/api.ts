@@ -1,4 +1,5 @@
 import * as gaxios from "gaxios"
+import {URL} from "url"
 import * as winston from "winston"
 import {formatFullDate, isNullOrUndefined, sanitizeError, sortCompare} from "./util"
 
@@ -82,16 +83,24 @@ export default class FacebookCustomAudiencesApi {
     async pagingResults(url: string): Promise<any> {
         let data: any = []
         let hasNext = true
+        const baseOrigin = new URL(API_BASE_URL).origin
 
         while (hasNext) {
             const response = await this.apiCall("GET", url)
+            if (!response || !Array.isArray(response.data)) {
+                throw new Error(`Failed to fetch paged results for ${url}`)
+            }
             data = [...data, ...response.data]
             if (!response.paging || !response.paging.next) {
                 hasNext = false
             } else {
-                url = response.paging.next
-                .replace(API_BASE_URL, "")
-                .replace(/access_token=.+?&/, "")
+                const parsedNextUrl = new URL(response.paging.next, API_BASE_URL)
+                if (parsedNextUrl.origin !== baseOrigin) {
+                    throw new Error(`Unexpected origin in pagination URL: ${parsedNextUrl.origin}`)
+                }
+                parsedNextUrl.searchParams.delete("access_token")
+                const relativePath = parsedNextUrl.pathname.replace(/^\/+(?:v\d+(?:\.\d+)?\/+)?/, "")
+                url = `${relativePath}${parsedNextUrl.search}`
             }
         }
         return data
